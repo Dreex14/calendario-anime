@@ -37,7 +37,9 @@ const ICONOS = {
   sync: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M20 4v4.5h-4.5M4 20v-4.5h4.5"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
   play: '<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/>',
-  lapiz: '<path d="M4 20h4L19.3 8.7a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m14.5 7.5 3 3"/>'
+  lapiz: '<path d="M4 20h4L19.3 8.7a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m14.5 7.5 3 3"/>',
+  ajustes: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/>',
+  arriba: '<path d="m6 15 6-6 6 6"/>'
 };
 const ico = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24">${ICONOS[n]}</svg>`;
 document.querySelectorAll('i[data-i]').forEach(i => { i.outerHTML = ico(i.dataset.i); });
@@ -332,9 +334,9 @@ const vista = $('#vista');
 
 function pintarBarra() {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('activo', b.dataset.seccion === estado.seccion));
-  $('#barraDer').innerHTML = datos.mal
+  $('#barraDer').innerHTML = (datos.mal
     ? `<button class="mal-pill" data-ir="lista" title="Lista de MyAnimeList sincronizada"><span class="punto"></span>MAL · <b>${esc(datos.mal.usuario)}</b></button>`
-    : '';
+    : '') + `<button class="boton icono" data-ajustes title="Ajustes: dónde ver los animes">${ico('ajustes')}</button>`;
 }
 function ir(seccion) {
   if (seccion === estado.seccion && vista.childElementCount) return;
@@ -345,6 +347,7 @@ function ir(seccion) {
   ({ calendario: vistaCalendario, explorar: vistaExplorar, lista: vistaLista })[seccion]();
 }
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-ajustes]')) { dialogoAjustes(); return; }
   const b = e.target.closest('[data-seccion],[data-ir]');
   if (b) ir(b.dataset.seccion || b.dataset.ir);
 });
@@ -927,7 +930,8 @@ document.addEventListener('keydown', e => {
 });
 
 const CAMPOS_FICHA = `${CAMPOS_TARJETA} bannerImage description(asHtml:false) duration source synonyms siteUrl
-  endDate { year month day } studios(isMain:true) { nodes { name } } meanScore favourites`;
+  endDate { year month day } studios(isMain:true) { nodes { name } } meanScore favourites
+  externalLinks { site url type language isDisabled }`;
 
 async function abrirFicha(id, idMal) {
   fichaActual = id || 'mal:' + idMal;
@@ -936,7 +940,7 @@ async function abrirFicha(id, idMal) {
   ficha.innerHTML = '<div class="cargando"><div class="girador"></div></div>';
   capa.scrollTop = 0;
   try {
-    const clave = id ? 'ficha:' + id : 'fichamal:' + idMal;
+    const clave = id ? 'ficha2:' + id : 'fichamal2:' + idMal;
     const d = await conCache(clave, 24 * 60, () => anilist(`query($id:Int,$idMal:Int){Media(id:$id,idMal:$idMal,type:ANIME){${CAMPOS_FICHA}}}`, id ? { id } : { idMal }), () => {});
     if (fichaActual !== yo) return;
     pintarFicha(d.Media);
@@ -984,7 +988,7 @@ function pintarFicha(m) {
         <div class="portada"><img src="${esc(m.coverImage.extraLarge || m.coverImage.large)}" alt=""></div>
         <div class="estadisticas">${stats.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div>
         <div class="enlaces">
-          ${botonesEnlacePropio(m)}
+          ${botonesVer(m)}
           <button class="boton" data-url="${esc(m.siteUrl)}">${ico('externo')}Ver en AniList</button>
           ${m.idMal ? `<button class="boton" data-url="https://myanimelist.net/anime/${m.idMal}">${ico('externo')}Ver en MyAnimeList</button>` : ''}
         </div>
@@ -1006,6 +1010,10 @@ function pintarFicha(m) {
   alCargarImagen(ficha);
   $('#cerrarFicha').onclick = cerrarFicha;
   ficha.querySelectorAll('[data-url]').forEach(b => { b.onclick = () => abrirExterno(b.dataset.url); });
+  // Al probar una forma del título, pasa a ser la predeterminada del botón de búsqueda.
+  ficha.querySelectorAll('[data-variante]').forEach(b => {
+    b.addEventListener('click', () => { prefsVer().titulo = b.dataset.variante; guardar(); aviso('Ahora el botón buscará con: ' + b.dataset.nombre.toLowerCase() + '.'); pintarFicha(m); });
+  });
   ficha.querySelectorAll('[data-enlace-propio]').forEach(b => { b.onclick = () => dialogoEnlace(m); });
   $('#estadoFicha').onclick = ev => {
     const b = ev.target.closest('[data-e]'); if (!b) return;
@@ -1019,16 +1027,122 @@ function pintarFicha(m) {
   if (sinopsis) traducirSinopsis(m.id, sinopsis);
 }
 
-/* ---------- Enlace propio para ver la serie (manual) ---------- */
+/* ---------- Dónde ver: búsqueda automática según tus preferencias ----------
+   Orden: 1) enlace propio de la serie, 2) tus plataformas preferidas (en el orden que elijas),
+   3) cualquier otra plataforma oficial registrada en AniList, 4) búsqueda en la web que elijas. */
+const SERVICIOS = [
+  { id: 'crunchyroll', nombre: 'Crunchyroll', re: /crunchyroll/i },
+  { id: 'netflix', nombre: 'Netflix', re: /netflix/i },
+  { id: 'prime', nombre: 'Prime Video', re: /amazon|prime/i },
+  { id: 'disney', nombre: 'Disney+', re: /disney/i },
+  { id: 'hidive', nombre: 'HIDIVE', re: /hidive/i },
+  { id: 'max', nombre: 'Max', re: /^max$|hbo/i },
+  { id: 'adn', nombre: 'ADN', re: /animation digital|^adn$/i },
+  { id: 'tubi', nombre: 'Tubi', re: /tubi/i },
+  { id: 'youtube', nombre: 'YouTube', re: /youtube/i },
+  { id: 'retrocrush', nombre: 'RetroCrush', re: /retrocrush/i }
+];
+const RESPALDOS = {
+  justwatch: ['JustWatch España (dónde ver cada título)', 'https://www.justwatch.com/es/buscar?q={titulo}'],
+  duckduckgo: ['Buscador web (DuckDuckGo)', 'https://duckduckgo.com/?q={titulo}+anime+dónde+ver'],
+  personalizado: ['Otra página (la defines tú)', '']
+};
+function prefsVer() {
+  const p = datos.prefs.ver || (datos.prefs.ver = {});
+  if (!Array.isArray(p.servicios)) p.servicios = ['crunchyroll', 'netflix', 'prime', 'disney', 'hidive', 'max'];
+  if (p.idioma !== 'es') p.idioma = 'cualquiera';
+  if (p.otras === undefined) p.otras = true;
+  if (!RESPALDOS[p.respaldo]) p.respaldo = 'justwatch';
+  if (typeof p.plantilla !== 'string') p.plantilla = '';
+  if (typeof p.etiquetas !== 'string') p.etiquetas = '';
+  if (p.titulo === 'native') p.titulo = 'japones';
+  if (!['romaji', 'japones', 'simbolos', 'corto', 'japcorto', 'pal3', 'pal2', 'pal1'].includes(p.titulo)) p.titulo = 'ingles';
+  return p;
+}
+function plantillaValida(t) {
+  t = (t || '').trim();
+  if (!t.includes('{titulo}')) return null;
+  try { return new URL(t.replace('{titulo}', 'x')).protocol === 'https:' ? t : null; } catch (e) { return null; }
+}
+/** Formas del título para buscar. Con `todas` se devuelven también las repetidas (para saber cuál toca usar). */
+function variantesTitulo(m, todas) {
+  const t = m.title, vistos = new Set(), salida = [];
+  const sinSimbolos = x => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const corto = x => x.split(/\s*[:\-–—]\s+/)[0].trim();
+  [['ingles', 'Inglés', t.english], ['romaji', 'Romaji', t.romaji], ['japones', 'Japonés', t.native],
+    ['simbolos', 'Sin símbolos', sinSimbolos(t.romaji || '')], ['corto', 'Más corto', corto(t.english || t.romaji || '')],
+    ['japcorto', 'Japonés corto', (t.native || '').split(/\s*[：:\-–—]\s*|\s+/)[0].trim()]]
+    .concat([3, 2, 1].map(n => ['pal' + n, n === 1 ? 'Primera palabra' : n + ' primeras palabras', sinSimbolos(t.romaji || '').split(' ').slice(0, n).join(' ')])
+      .filter(([c, nombre, texto]) => texto.split(' ').length === Number(c.slice(3)) && sinSimbolos(t.romaji || '').split(' ').length > Number(c.slice(3))))
+    .forEach(([clave, nombre, texto]) => {
+    const k = (texto || '').toLowerCase();
+    if (texto && (todas || !vistos.has(k))) { vistos.add(k); salida.push({ clave, nombre, texto }); }
+  });
+  return salida;
+}
+/** La forma de título elegida por defecto (la última que usaste o la de los ajustes). */
+function variantePreferida(m) {
+  const p = prefsVer(), lista = variantesTitulo(m, true);
+  return lista.find(v => v.clave === p.titulo) || lista.find(v => v.clave === 'ingles') || lista.find(v => v.clave === 'romaji') || lista[0];
+}
+function tituloPreferido(m) { return variantePreferida(m).texto; }
+/** Etiquetas extra de la búsqueda propia: «+boku+no» o «boku no» → «+boku+no» (ya codificado). */
+function etiquetasBusqueda(t) { return (t || '').split(/[\s+]+/).filter(Boolean).map(w => '+' + encodeURIComponent(w)).join(''); }
+function urlRespaldo(m, tituloBusqueda) {
+  const p = prefsVer();
+  const plantilla = p.respaldo === 'personalizado' ? plantillaValida(p.plantilla) : RESPALDOS[p.respaldo][1];
+  const titulo = tituloBusqueda || tituloPreferido(m);
+  if (plantilla && p.respaldo === 'personalizado') return plantilla.replace('{titulo}', () => encodeURIComponent(titulo) + etiquetasBusqueda(p.etiquetas));
+  return plantilla ? plantilla.replace('{titulo}', encodeURIComponent(titulo)) : RESPALDOS.justwatch[1].replace('{titulo}', encodeURIComponent(titulo));
+}
+/** Plataformas oficiales de la serie, ya ordenadas según las preferencias. */
+function opcionesVer(m) {
+  const p = prefsVer();
+  const vistos = new Set();
+  const todas = (m.externalLinks || []).filter(l => l && l.type === 'STREAMING' && !l.isDisabled).map(l => {
+    const s = SERVICIOS.find(x => x.re.test(l.site || ''));
+    return { nombre: s ? s.nombre : String(l.site || 'Plataforma'), servicio: s ? s.id : null, url: validarUrl(String(l.url || '')), es: /spanish|español/i.test(l.language || '') };
+  }).filter(o => o.url && !vistos.has(o.url) && vistos.add(o.url));
+  const rango = o => { const i = p.servicios.indexOf(o.servicio); return i < 0 ? 999 : i; };
+  const idioma = o => p.idioma === 'es' && o.es ? 0 : 1;
+  const ordenar = (a, b) => rango(a) - rango(b) || idioma(a) - idioma(b);
+  const preferidas = todas.filter(o => rango(o) < 999).sort(ordenar);
+  const otras = p.otras ? todas.filter(o => rango(o) === 999).sort(ordenar) : [];
+  preferidas.forEach(o => { o.preferida = true; });
+  return preferidas.concat(otras);
+}
 function enlacePropio(m) { return (datos.enlaces || {})[m.id] || ''; }
-function botonesEnlacePropio(m) {
-  const url = enlacePropio(m);
-  if (!url) return `<button class="boton" data-enlace-propio>${ico('mas')}Añadir enlace</button>`;
-  let sitio = url;
-  try { sitio = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { /* se muestra tal cual */ }
+function botonesVer(m) {
+  const propio = enlacePropio(m), lista = opcionesVer(m), p = prefsVer();
+  const plantilla = p.respaldo === 'personalizado' ? plantillaValida(p.plantilla) : null;
+  let host = '';
+  if (plantilla) { try { host = new URL(plantilla.replace('{titulo}', 'x')).hostname.replace(/^www\./, ''); } catch (e) { /* sin nombre */ } }
+  const vp = plantilla ? variantePreferida(m) : null;
+  const busqueda = plantilla ? { nombre: 'Buscar en ' + host + ' (' + vp.nombre.toLowerCase() + ')', url: urlRespaldo(m) } : null;
+  let principal, nota = '';
+  if (propio) {
+    let sitio = propio;
+    try { sitio = new URL(propio).hostname.replace(/^www\./, ''); } catch (e) { /* se muestra tal cual */ }
+    principal = { url: propio, etiqueta: 'Ver anime', titulo: 'Abrir ' + sitio };
+  } else if (lista.length && lista[0].preferida) {
+    principal = { url: lista[0].url, etiqueta: 'Ver en ' + lista[0].nombre, titulo: 'Plataforma elegida según tus ajustes' };
+  } else if (busqueda) {
+    // Tu web propia va antes que las plataformas «extra» (YouTube, Hulu…), que quedan como atajos.
+    principal = { url: busqueda.url, etiqueta: busqueda.nombre, titulo: 'Ninguna de tus plataformas preferidas la tiene: se busca en tu web' };
+  } else if (lista.length) {
+    principal = { url: lista[0].url, etiqueta: 'Ver en ' + lista[0].nombre, titulo: 'Plataforma oficial registrada' };
+  } else {
+    principal = { url: urlRespaldo(m), etiqueta: 'Buscar dónde ver', titulo: 'No hay plataformas oficiales registradas: se abre tu búsqueda de respaldo' };
+    nota = '<p class="nota-ver">No hay plataformas oficiales registradas para esta serie. Se abre la búsqueda que elegiste en los ajustes.</p>';
+  }
+  const resto = lista.filter(o => o.url !== principal.url);
+  if (busqueda && busqueda.url !== principal.url) resto.unshift(busqueda);
+  // Con tu web propia: el mismo buscador con otras formas del título (por si la primera no da resultados).
+  const variantes = busqueda ? variantesTitulo(m).filter(v => urlRespaldo(m, v.texto) !== busqueda.url) : [];
   return `<div class="enlace-propio">
-    <button class="boton primario" data-url="${esc(url)}" title="Abrir ${esc(sitio)}">${ico('play', 'lleno')}Ver anime</button>
-    <button class="boton icono" data-enlace-propio title="Editar o eliminar el enlace">${ico('lapiz')}</button></div>`;
+    <button class="boton primario" data-url="${esc(principal.url)}" title="${esc(principal.titulo)}">${ico('play', 'lleno')}${esc(principal.etiqueta)}</button>
+    <button class="boton icono" data-enlace-propio title="${propio ? 'Editar o eliminar tu enlace propio' : 'Usar un enlace propio para esta serie'}">${ico(propio ? 'lapiz' : 'mas')}</button></div>
+    ${resto.length ? `<div class="otras-plataformas"><small>También en</small>${resto.map(o => `<button class="chip-ver" data-url="${esc(o.url)}">${esc(o.nombre)}</button>`).join('')}</div>` : ''}${variantes.length ? `<div class="otras-plataformas"><small>Probar con otro título</small>${variantes.map(v => `<button class="chip-ver" data-url="${esc(urlRespaldo(m, v.texto))}" data-variante="${v.clave}" data-nombre="${esc(v.nombre)}" title="${esc(v.texto)}">${esc(v.nombre)}</button>`).join('')}</div>` : ''}${nota}`;
 }
 function validarUrl(texto) {
   texto = texto.trim();
@@ -1076,6 +1190,64 @@ function dialogoEnlace(m) {
     delete datos.enlaces[m.id];
     guardar(); terminar(); aviso('Enlace eliminado.');
   };
+}
+
+/* ---------- Ajustes: dónde ver ---------- */
+function dialogoAjustes() {
+  cerrarDialogo();
+  const p = prefsVer();
+  dialogo = document.createElement('div');
+  dialogo.className = 'dialogo';
+  dialogo.addEventListener('mousedown', e => { if (e.target === dialogo) cerrarAjustes(); });
+  document.body.appendChild(dialogo);
+  const cerrarAjustes = () => { cerrarDialogo(); if (fichaMedia && !capa.hidden) { const m = refrescarInsignias.cache.get(fichaMedia); if (m) pintarFicha(m); } };
+  const cambiar = f => { f(); guardar(); pintar(); };
+  function pintar() {
+    const activos = p.servicios.map(id => SERVICIOS.find(s => s.id === id)).filter(Boolean);
+    const libres = SERVICIOS.filter(s => !p.servicios.includes(s.id));
+    const fila = (s, i) => `<li data-id="${s.id}" class="${i < 0 ? 'libre' : ''}">
+      <label><input type="checkbox" data-alt="${s.id}" ${i >= 0 ? 'checked' : ''}><span>${esc(s.nombre)}</span></label>
+      ${i >= 0 ? `<span class="orden-ver"><button type="button" class="boton icono" data-sube="${s.id}" ${i === 0 ? 'disabled' : ''} title="Subir">${ico('arriba')}</button>
+        <button type="button" class="boton icono" data-baja="${s.id}" ${i === activos.length - 1 ? 'disabled' : ''} title="Bajar">${ico('abajo')}</button></span>` : ''}</li>`;
+    const pers = p.respaldo === 'personalizado';
+    dialogo.innerHTML = `<div class="tarjeta-dialogo ancha" role="dialog" aria-modal="true">
+      <h3>Dónde ver los animes</h3>
+      <p>El botón de la ficha busca solo la serie entre las plataformas oficiales que AniList tiene registradas para ella, en este orden de preferencia. No garantiza que esté disponible en tu país.</p>
+      <h4>Plataformas preferidas</h4>
+      <ul class="lista-ver">${activos.map((s, i) => fila(s, i)).join('')}${libres.map(s => fila(s, -1)).join('')}</ul>
+      <label class="opcion-ver"><input type="checkbox" id="otrasPlat" ${p.otras ? 'checked' : ''}><span>Si no está en ninguna de ellas, usar cualquier otra plataforma oficial que la tenga</span></label>
+      <label class="opcion-ver"><input type="checkbox" id="idiomaEs" ${p.idioma === 'es' ? 'checked' : ''}><span>Preferir enlaces en español cuando una plataforma tenga varios</span></label>
+      <h4>Si no hay ninguna plataforma oficial</h4>
+      <select id="respaldo">${Object.entries(RESPALDOS).map(([k, v]) => `<option value="${k}" ${k === p.respaldo ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select>
+      ${pers ? `<label class="campo">${ico('externo')}<input id="plantilla" placeholder="https://sitio.com/buscar?q={titulo}" value="${esc(p.plantilla)}" autocomplete="off" spellcheck="false"></label>
+        <h4>Etiquetas al final de la búsqueda</h4>
+        <label class="campo"><input id="etiquetas" placeholder="+boku+no" value="${esc(p.etiquetas)}" autocomplete="off" spellcheck="false"></label>
+        <p class="nota-ver">Se añaden detrás del título, por ejemplo: No+Hero+Academia+boku+no. Útil cuando la web no encuentra la serie con el título tal cual.</p>
+        <p class="error-campo" id="errorPlantilla" ${plantillaValida(p.plantilla) || !p.plantilla ? 'hidden' : ''}>Debe ser una dirección https que incluya {titulo}, donde se pondrá el nombre de la serie.</p>` : ''}
+      <h4>Título que se usa al buscar</h4>
+      <select id="tituloBusq">${[['ingles', 'Inglés (o romaji si no existe)'], ['romaji', 'Romaji'], ['japones', 'Japonés original'], ['simbolos', 'Sin símbolos'], ['corto', 'Más corto (sin subtítulo)'], ['japcorto', 'Japonés corto'], ['pal3', '3 primeras palabras'], ['pal2', '2 primeras palabras'], ['pal1', 'Primera palabra']].map(([k, t]) => `<option value="${k}" ${k === p.titulo ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <p class="nota-ver">En la ficha, al pulsar un atajo de «Probar con otro título», esa forma pasa a ser la predeterminada.</p>
+      <div class="botones-dialogo"><span style="flex:1"></span><button type="button" class="boton primario" id="cerrarAjustes">Listo</button></div></div>`;
+    const q = s => dialogo.querySelector(s);
+    q('#cerrarAjustes').onclick = cerrarAjustes;
+    q('#otrasPlat').onchange = e => { p.otras = e.target.checked; guardar(); };
+    q('#idiomaEs').onchange = e => { p.idioma = e.target.checked ? 'es' : 'cualquiera'; guardar(); };
+    q('#tituloBusq').onchange = e => { p.titulo = e.target.value; guardar(); };
+    q('#respaldo').onchange = e => cambiar(() => { p.respaldo = e.target.value; });
+    const etiquetas = q('#etiquetas');
+    if (etiquetas) etiquetas.oninput = () => { p.etiquetas = etiquetas.value.trim(); guardar(); };
+    const plantilla = q('#plantilla');
+    if (plantilla) plantilla.oninput = () => { p.plantilla = plantilla.value.trim(); q('#errorPlantilla').hidden = !p.plantilla || !!plantillaValida(p.plantilla); guardar(); };
+    dialogo.querySelectorAll('[data-alt]').forEach(c => { c.onchange = () => cambiar(() => {
+      p.servicios = c.checked ? p.servicios.concat(c.dataset.alt) : p.servicios.filter(x => x !== c.dataset.alt); }); });
+    const mover = (id, d) => cambiar(() => {
+      const i = p.servicios.indexOf(id), j = i + d;
+      if (i >= 0 && j >= 0 && j < p.servicios.length) { p.servicios.splice(i, 1); p.servicios.splice(j, 0, id); }
+    });
+    dialogo.querySelectorAll('[data-sube]').forEach(b => { b.onclick = () => mover(b.dataset.sube, -1); });
+    dialogo.querySelectorAll('[data-baja]').forEach(b => { b.onclick = () => mover(b.dataset.baja, 1); });
+  }
+  pintar();
 }
 
 /* ---------- Sinopsis en español ---------- */
