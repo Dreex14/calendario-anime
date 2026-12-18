@@ -338,8 +338,13 @@ main { padding: 26px var(--margen) 48px; min-height: calc(100% - 64px); }
 .ficha .enlace-propio .boton.icono { width: 34px; flex: none; justify-content: center; }
 .ficha .otras-plataformas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
 .ficha .otras-plataformas small { color: var(--tenue); font-size: 12px; margin-right: 2px; }
-.chip-ver { height: 26px; padding: 0 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--linea); color: var(--texto-2); font-size: 12px; }
+.chip-ver { min-height: 26px; padding: 4px 10px; line-height: 1.2; text-align: left; border-radius: 99px; background: var(--panel); border: 1px solid var(--linea); color: var(--texto-2); font-size: 12px; }
 .chip-ver:hover { background: var(--panel-2); color: var(--texto); border-color: var(--linea-2); }
+.ficha .buscar-libre { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.ficha .buscar-libre small { color: var(--tenue); font-size: 12px; }
+.ficha .buscar-libre div { display: flex; gap: 6px; }
+.ficha .buscar-libre input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--fondo-2); border: 1px solid var(--linea); color: var(--texto); font-size: 13px; }
+.ficha .buscar-libre .boton { height: 34px; }
 .nota-ver { color: var(--tenue); font-size: 12px; line-height: 1.45; margin: 0; }
 .tarjeta-dialogo.ancha { width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; }
 .tarjeta-dialogo h4 { margin: 14px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tenue); }

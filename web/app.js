@@ -1014,6 +1014,9 @@ function pintarFicha(m) {
   ficha.querySelectorAll('[data-variante]').forEach(b => {
     b.addEventListener('click', () => { prefsVer().titulo = b.dataset.variante; guardar(); aviso('Ahora el botón buscará con: ' + b.dataset.nombre.toLowerCase() + '.'); pintarFicha(m); });
   });
+  ficha.querySelectorAll('[data-buscar-libre]').forEach(f => {
+    f.onsubmit = e => { e.preventDefault(); const t = f.querySelector('input').value.trim(); if (t) abrirExterno(urlRespaldo(m, t)); };
+  });
   ficha.querySelectorAll('[data-enlace-propio]').forEach(b => { b.onclick = () => dialogoEnlace(m); });
   $('#estadoFicha').onclick = ev => {
     const b = ev.target.closest('[data-e]'); if (!b) return;
@@ -1055,8 +1058,7 @@ function prefsVer() {
   if (!RESPALDOS[p.respaldo]) p.respaldo = 'justwatch';
   if (typeof p.plantilla !== 'string') p.plantilla = '';
   if (typeof p.etiquetas !== 'string') p.etiquetas = '';
-  if (p.titulo === 'native') p.titulo = 'japones';
-  if (!['romaji', 'japones', 'simbolos', 'corto', 'japcorto', 'pal3', 'pal2', 'pal1'].includes(p.titulo)) p.titulo = 'ingles';
+  if (!['romaji', 'simbolos', 'corto', 'pal3', 'pal2'].includes(p.titulo)) p.titulo = 'ingles';
   return p;
 }
 function plantillaValida(t) {
@@ -1069,10 +1071,9 @@ function variantesTitulo(m, todas) {
   const t = m.title, vistos = new Set(), salida = [];
   const sinSimbolos = x => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   const corto = x => x.split(/\s*[:\-–—]\s+/)[0].trim();
-  [['ingles', 'Inglés', t.english], ['romaji', 'Romaji', t.romaji], ['japones', 'Japonés', t.native],
-    ['simbolos', 'Sin símbolos', sinSimbolos(t.romaji || '')], ['corto', 'Más corto', corto(t.english || t.romaji || '')],
-    ['japcorto', 'Japonés corto', (t.native || '').split(/\s*[：:\-–—]\s*|\s+/)[0].trim()]]
-    .concat([3, 2, 1].map(n => ['pal' + n, n === 1 ? 'Primera palabra' : n + ' primeras palabras', sinSimbolos(t.romaji || '').split(' ').slice(0, n).join(' ')])
+  [['ingles', 'Inglés', t.english], ['romaji', 'Romaji', t.romaji],
+    ['simbolos', 'Sin símbolos', sinSimbolos(t.romaji || '')], ['corto', 'Más corto', corto(t.english || t.romaji || '')]]
+    .concat([3, 2].map(n => ['pal' + n, n + ' primeras palabras', sinSimbolos(t.romaji || '').split(' ').slice(0, n).join(' ')])
       .filter(([c, nombre, texto]) => texto.split(' ').length === Number(c.slice(3)) && sinSimbolos(t.romaji || '').split(' ').length > Number(c.slice(3))))
     .forEach(([clave, nombre, texto]) => {
     const k = (texto || '').toLowerCase();
@@ -1118,7 +1119,7 @@ function botonesVer(m) {
   let host = '';
   if (plantilla) { try { host = new URL(plantilla.replace('{titulo}', 'x')).hostname.replace(/^www\./, ''); } catch (e) { /* sin nombre */ } }
   const vp = plantilla ? variantePreferida(m) : null;
-  const busqueda = plantilla ? { nombre: 'Buscar en ' + host + ' (' + vp.nombre.toLowerCase() + ')', url: urlRespaldo(m) } : null;
+  const busqueda = plantilla ? { nombre: 'Buscar en ' + host, etiqueta: 'Buscar en ' + host + ' (' + vp.nombre.toLowerCase() + ')', url: urlRespaldo(m) } : null;
   let principal, nota = '';
   if (propio) {
     let sitio = propio;
@@ -1128,7 +1129,7 @@ function botonesVer(m) {
     principal = { url: lista[0].url, etiqueta: 'Ver en ' + lista[0].nombre, titulo: 'Plataforma elegida según tus ajustes' };
   } else if (busqueda) {
     // Tu web propia va antes que las plataformas «extra» (YouTube, Hulu…), que quedan como atajos.
-    principal = { url: busqueda.url, etiqueta: busqueda.nombre, titulo: 'Ninguna de tus plataformas preferidas la tiene: se busca en tu web' };
+    principal = { url: busqueda.url, etiqueta: busqueda.etiqueta, titulo: 'Ninguna de tus plataformas preferidas la tiene: se busca en tu web' };
   } else if (lista.length) {
     principal = { url: lista[0].url, etiqueta: 'Ver en ' + lista[0].nombre, titulo: 'Plataforma oficial registrada' };
   } else {
@@ -1142,7 +1143,7 @@ function botonesVer(m) {
   return `<div class="enlace-propio">
     <button class="boton primario" data-url="${esc(principal.url)}" title="${esc(principal.titulo)}">${ico('play', 'lleno')}${esc(principal.etiqueta)}</button>
     <button class="boton icono" data-enlace-propio title="${propio ? 'Editar o eliminar tu enlace propio' : 'Usar un enlace propio para esta serie'}">${ico(propio ? 'lapiz' : 'mas')}</button></div>
-    ${resto.length ? `<div class="otras-plataformas"><small>También en</small>${resto.map(o => `<button class="chip-ver" data-url="${esc(o.url)}">${esc(o.nombre)}</button>`).join('')}</div>` : ''}${variantes.length ? `<div class="otras-plataformas"><small>Probar con otro título</small>${variantes.map(v => `<button class="chip-ver" data-url="${esc(urlRespaldo(m, v.texto))}" data-variante="${v.clave}" data-nombre="${esc(v.nombre)}" title="${esc(v.texto)}">${esc(v.nombre)}</button>`).join('')}</div>` : ''}${nota}`;
+    ${resto.length ? `<div class="otras-plataformas"><small>También en</small>${resto.map(o => `<button class="chip-ver" data-url="${esc(o.url)}">${esc(o.nombre)}</button>`).join('')}</div>` : ''}${busqueda ? `<form class="buscar-libre" data-buscar-libre><small>Buscar con tu propio texto</small><div><input type="text" value="${esc(tituloPreferido(m))}" autocomplete="off" spellcheck="false" aria-label="Texto de búsqueda"><button class="boton">Buscar</button></div></form>` : ''}${variantes.length ? `<div class="otras-plataformas"><small>Probar con otro título</small>${variantes.map(v => `<button class="chip-ver" data-url="${esc(urlRespaldo(m, v.texto))}" data-variante="${v.clave}" data-nombre="${esc(v.nombre)}" title="${esc(v.texto)}">${esc(v.nombre)}</button>`).join('')}</div>` : ''}${nota}`;
 }
 function validarUrl(texto) {
   texto = texto.trim();
@@ -1225,7 +1226,7 @@ function dialogoAjustes() {
         <p class="nota-ver">Se añaden detrás del título, por ejemplo: No+Hero+Academia+boku+no. Útil cuando la web no encuentra la serie con el título tal cual.</p>
         <p class="error-campo" id="errorPlantilla" ${plantillaValida(p.plantilla) || !p.plantilla ? 'hidden' : ''}>Debe ser una dirección https que incluya {titulo}, donde se pondrá el nombre de la serie.</p>` : ''}
       <h4>Título que se usa al buscar</h4>
-      <select id="tituloBusq">${[['ingles', 'Inglés (o romaji si no existe)'], ['romaji', 'Romaji'], ['japones', 'Japonés original'], ['simbolos', 'Sin símbolos'], ['corto', 'Más corto (sin subtítulo)'], ['japcorto', 'Japonés corto'], ['pal3', '3 primeras palabras'], ['pal2', '2 primeras palabras'], ['pal1', 'Primera palabra']].map(([k, t]) => `<option value="${k}" ${k === p.titulo ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <select id="tituloBusq">${[['ingles', 'Inglés (o romaji si no existe)'], ['romaji', 'Romaji'], ['simbolos', 'Sin símbolos'], ['corto', 'Más corto (sin subtítulo)'], ['pal3', '3 primeras palabras'], ['pal2', '2 primeras palabras']].map(([k, t]) => `<option value="${k}" ${k === p.titulo ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <p class="nota-ver">En la ficha, al pulsar un atajo de «Probar con otro título», esa forma pasa a ser la predeterminada.</p>
       <div class="botones-dialogo"><span style="flex:1"></span><button type="button" class="boton primario" id="cerrarAjustes">Listo</button></div></div>`;
     const q = s => dialogo.querySelector(s);
