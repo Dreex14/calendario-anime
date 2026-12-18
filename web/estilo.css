@@ -358,6 +358,7 @@ main { padding: 26px var(--margen) 48px; min-height: calc(100% - 64px); }
 .orden-ver .boton.icono { width: 28px; height: 28px; }
 .tarjeta-dialogo input[type=checkbox] { accent-color: var(--acento); width: 16px; height: 16px; flex: none; }
 .tarjeta-dialogo .campo input { padding-left: 38px; }
+.tarjeta-dialogo .campo.sin-icono input { padding-left: 12px; }
 .dialogo { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(4, 6, 9, .55); animation: fundido .14s ease-out; }
 .tarjeta-dialogo { width: min(460px, 100%); padding: 22px; border-radius: 18px; background: #18202a; border: 1px solid var(--linea-2); box-shadow: var(--sombra); animation: subir .18s cubic-bezier(.2, .8, .2, 1); }
 .tarjeta-dialogo h3 { font: 600 18px "Segoe UI Variable Display", "Segoe UI", sans-serif; }

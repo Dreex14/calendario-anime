@@ -1012,10 +1012,20 @@ function pintarFicha(m) {
   ficha.querySelectorAll('[data-url]').forEach(b => { b.onclick = () => abrirExterno(b.dataset.url); });
   // Al probar una forma del título, pasa a ser la predeterminada del botón de búsqueda.
   ficha.querySelectorAll('[data-variante]').forEach(b => {
-    b.addEventListener('click', () => { prefsVer().titulo = b.dataset.variante; guardar(); aviso('Ahora el botón buscará con: ' + b.dataset.nombre.toLowerCase() + '.'); pintarFicha(m); });
+    b.addEventListener('click', () => { prefsVer().titulo = b.dataset.variante; if (datos.textos) delete datos.textos[m.id]; guardar(); aviso('Ahora el botón buscará con: ' + b.dataset.nombre.toLowerCase() + '.'); pintarFicha(m); });
   });
   ficha.querySelectorAll('[data-buscar-libre]').forEach(f => {
-    f.onsubmit = e => { e.preventDefault(); const t = f.querySelector('input').value.trim(); if (t) abrirExterno(urlRespaldo(m, t)); };
+    // El texto se guarda para esta serie: pasa a ser el que usa el botón principal de búsqueda.
+    f.onsubmit = e => {
+      e.preventDefault();
+      const t = f.querySelector('input').value.trim().replace(/\s+/g, ' ');
+      if (!t) return;
+      (datos.textos || (datos.textos = {}))[m.id] = t;
+      guardar(); abrirExterno(urlRespaldo(m, t)); aviso('Texto guardado: el botón buscará con él.'); pintarFicha(m);
+    };
+  });
+  ficha.querySelectorAll('[data-quitar-texto]').forEach(b => {
+    b.onclick = () => { if (datos.textos) delete datos.textos[m.id]; guardar(); aviso('Vuelve el título por defecto.'); pintarFicha(m); };
   });
   ficha.querySelectorAll('[data-enlace-propio]').forEach(b => { b.onclick = () => dialogoEnlace(m); });
   $('#estadoFicha').onclick = ev => {
@@ -1082,7 +1092,10 @@ function variantesTitulo(m, todas) {
   return salida;
 }
 /** La forma de título elegida por defecto (la última que usaste o la de los ajustes). */
+function textoPropio(m) { const t = (datos.textos || {})[m.id]; return typeof t === 'string' ? t.trim() : ''; }
 function variantePreferida(m) {
+  const propio = textoPropio(m);
+  if (propio) return { clave: 'propio', nombre: 'Tu texto', texto: propio };
   const p = prefsVer(), lista = variantesTitulo(m, true);
   return lista.find(v => v.clave === p.titulo) || lista.find(v => v.clave === 'ingles') || lista.find(v => v.clave === 'romaji') || lista[0];
 }
@@ -1143,7 +1156,7 @@ function botonesVer(m) {
   return `<div class="enlace-propio">
     <button class="boton primario" data-url="${esc(principal.url)}" title="${esc(principal.titulo)}">${ico('play', 'lleno')}${esc(principal.etiqueta)}</button>
     <button class="boton icono" data-enlace-propio title="${propio ? 'Editar o eliminar tu enlace propio' : 'Usar un enlace propio para esta serie'}">${ico(propio ? 'lapiz' : 'mas')}</button></div>
-    ${resto.length ? `<div class="otras-plataformas"><small>También en</small>${resto.map(o => `<button class="chip-ver" data-url="${esc(o.url)}">${esc(o.nombre)}</button>`).join('')}</div>` : ''}${busqueda ? `<form class="buscar-libre" data-buscar-libre><small>Buscar con tu propio texto</small><div><input type="text" value="${esc(tituloPreferido(m))}" autocomplete="off" spellcheck="false" aria-label="Texto de búsqueda"><button class="boton">Buscar</button></div></form>` : ''}${variantes.length ? `<div class="otras-plataformas"><small>Probar con otro título</small>${variantes.map(v => `<button class="chip-ver" data-url="${esc(urlRespaldo(m, v.texto))}" data-variante="${v.clave}" data-nombre="${esc(v.nombre)}" title="${esc(v.texto)}">${esc(v.nombre)}</button>`).join('')}</div>` : ''}${nota}`;
+    ${resto.length ? `<div class="otras-plataformas"><small>También en</small>${resto.map(o => `<button class="chip-ver" data-url="${esc(o.url)}">${esc(o.nombre)}</button>`).join('')}</div>` : ''}${busqueda ? `<form class="buscar-libre" data-buscar-libre><small>Texto de búsqueda propio para esta serie</small><div><input type="text" value="${esc(tituloPreferido(m))}" autocomplete="off" spellcheck="false" aria-label="Texto de búsqueda"><button class="boton" title="Guardar este texto y buscar con él">Buscar</button></div>${textoPropio(m) ? '<button type="button" class="enlace" data-quitar-texto>Volver al título por defecto</button>' : ''}</form>` : ''}${variantes.length ? `<div class="otras-plataformas"><small>Probar con otro título</small>${variantes.map(v => `<button class="chip-ver" data-url="${esc(urlRespaldo(m, v.texto))}" data-variante="${v.clave}" data-nombre="${esc(v.nombre)}" title="${esc(v.texto)}">${esc(v.nombre)}</button>`).join('')}</div>` : ''}${nota}`;
 }
 function validarUrl(texto) {
   texto = texto.trim();
@@ -1222,7 +1235,7 @@ function dialogoAjustes() {
       <select id="respaldo">${Object.entries(RESPALDOS).map(([k, v]) => `<option value="${k}" ${k === p.respaldo ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select>
       ${pers ? `<label class="campo">${ico('externo')}<input id="plantilla" placeholder="https://sitio.com/buscar?q={titulo}" value="${esc(p.plantilla)}" autocomplete="off" spellcheck="false"></label>
         <h4>Etiquetas al final de la búsqueda</h4>
-        <label class="campo"><input id="etiquetas" placeholder="+boku+no" value="${esc(p.etiquetas)}" autocomplete="off" spellcheck="false"></label>
+        <label class="campo sin-icono"><input id="etiquetas" placeholder="+boku+no" value="${esc(p.etiquetas)}" autocomplete="off" spellcheck="false"></label>
         <p class="nota-ver">Se añaden detrás del título, por ejemplo: No+Hero+Academia+boku+no. Útil cuando la web no encuentra la serie con el título tal cual.</p>
         <p class="error-campo" id="errorPlantilla" ${plantillaValida(p.plantilla) || !p.plantilla ? 'hidden' : ''}>Debe ser una dirección https que incluya {titulo}, donde se pondrá el nombre de la serie.</p>` : ''}
       <h4>Título que se usa al buscar</h4>
